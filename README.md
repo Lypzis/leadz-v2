@@ -13,6 +13,24 @@
 
 Leadz receives inbound WhatsApp messages through Meta Cloud API webhooks, publishes events to RabbitMQ, processes them asynchronously, applies automation rules, and sends replies via WhatsApp Cloud API.
 
+## 🚀 Key Features
+
+- Multi-tenant architecture
+- WhatsApp Cloud API integration
+- Event-driven automation
+- Asynchronous processing with RabbitMQ
+- Idempotent message handling
+- Webhook signature validation
+- Tenant-scoped authentication
+
+## 🔭 Future Improvements
+
+- WhatsApp template messages
+- Embedded WhatsApp onboarding
+- CRM dashboard (Quasar/Vue)
+- Analytics and reporting
+- Multi-channel support (Telegram, Instagram)
+
 ## 🧩 Architecture
 
 ```text
