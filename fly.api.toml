@@ -1,6 +1,6 @@
 # Fly app name is overridden by GitHub Actions with `--app`.
 # For local deploys, replace this with your real API app name.
-app = "leadz-api"
+app = "leadz-v2"
 primary_region = "gru"
 kill_signal = "SIGTERM"
 kill_timeout = "30s"
