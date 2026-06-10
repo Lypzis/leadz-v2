@@ -30,6 +30,8 @@ Leadz receives inbound WhatsApp messages through Meta Cloud API webhooks, publis
 - CRM dashboard (Quasar/Vue)
 - Analytics and reporting
 - Multi-channel support (Telegram, Instagram)
+- Scheduler producer
+- n8n integration
 
 ## 🧩 Architecture
 
@@ -256,6 +258,17 @@ Manual Maven (example):
 docker run --rm -v "$PWD:/app" -w /app -v "$HOME/.m2:/root/.m2" maven:3.9.9-eclipse-temurin-21 \\
   mvn -pl lead-api -am test
 ```
+
+## 🚢 Deployment
+
+This repo includes Fly.io configs and GitHub Actions workflows:
+
+- `fly.api.toml`: public API app
+- `fly.worker.toml`: private background worker app
+- `.github/workflows/ci.yml`: Compose validation and Docker image builds
+- `.github/workflows/fly-deploy.yml`: deploy API and worker to Fly
+
+See `AGENTS.md` for the required Fly apps, GitHub variables, runtime secrets, and Codex-facing project notes.
 
 ## 🧯 Troubleshooting
 
