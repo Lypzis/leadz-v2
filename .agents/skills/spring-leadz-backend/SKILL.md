@@ -16,6 +16,40 @@ Use this skill for backend changes in the Java/Spring Boot services.
 
 Keep module boundaries intact. Prefer shared contracts in `lead-contracts` and shared persistence types in `lead-domain`.
 
+## Package Conventions
+
+- Keep Java packages under the existing `com.lypzis.*` roots.
+- Match the current package-by-role style: `controller`, `service`, `config`, `security`, `dto`, `exception`, `entity`, and `repository`.
+- Put REST request/response types used only by `lead-api` in `lead-api/.../dto`.
+- Put cross-service DTOs/enums in `lead-contracts`.
+- Put JPA entities and repositories only in `lead-domain`.
+- Keep Flyway SQL migrations in `lead-api/src/main/resources/db/migration`.
+
+## Coding Standards
+
+- Follow existing Spring Boot and Lombok patterns in nearby files.
+- Prefer constructor injection with `@RequiredArgsConstructor`.
+- Keep controllers thin; put business logic in services.
+- Keep external provider calls behind service boundaries such as WhatsApp sender services.
+- Use typed DTOs/enums instead of unstructured maps when the payload is owned by this codebase.
+- Do not introduce broad refactors while implementing a narrow behavior change.
+
+## Dependency Injection Rules
+
+- Use Spring-managed beans for services, configs, listeners, senders, and reusable utilities.
+- Prefer `final` fields plus constructor injection.
+- Avoid field injection.
+- Avoid static mutable state for request, tenant, or processing context.
+- Do not instantiate repositories, services, or senders manually with `new` outside tests.
+
+## Exception Handling Rules
+
+- Use existing domain exceptions where they fit, such as `UnauthorizedException`, `ResourceNotFoundException`, `RateLimitExceededException`, and `NonRetryableProcessingException`.
+- Let API-facing exceptions flow through `GlobalExceptionHandler`.
+- Do not leak secrets, tokens, signatures, or raw credentials in exception messages or logs.
+- For worker processing, distinguish retryable failures from non-retryable payload/business failures.
+- Preserve webhook behavior: invalid signatures should be rejected; valid but irrelevant webhook events can be ignored safely.
+
 ## Behavioral Rules
 
 - API owns database migrations under `lead-api/src/main/resources/db/migration`.
@@ -25,6 +59,15 @@ Keep module boundaries intact. Prefer shared contracts in `lead-contracts` and s
 - Webhook signature validation must remain intact for WhatsApp POST handling.
 - Message processing should stay idempotent.
 - Avoid coupling PriceZ directly into core Leadz services before a structured handoff is designed.
+
+## Test Expectations
+
+- Add or update tests for changed controller, service, security, queue, or automation behavior.
+- Keep tenant isolation covered when changing tenant-scoped access.
+- Keep webhook signature validation covered when touching webhook code.
+- Keep idempotency covered when changing listener or processing logic.
+- For migrations, prefer tests or startup validation that would catch schema/entity drift.
+- If tests cannot be run, report that clearly with the reason.
 
 ## Common Commands
 

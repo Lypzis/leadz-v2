@@ -9,6 +9,43 @@
 - Keep `.env.example` useful with safe placeholders when deployment variables change.
 - When changing Docker, Compose, Fly, or workflow files, validate the related config locally when possible.
 
+## What Is Leadz?
+
+Leadz is a multi-tenant WhatsApp lead automation backend for small and medium sellers. It receives inbound WhatsApp webhook messages, validates and normalizes them, publishes lead events, processes automation rules asynchronously, and sends outbound WhatsApp replies.
+
+The product goal is practical lead handling: fast response, qualification, quote and offer delivery, follow-up flows, and basic pipeline visibility. Do not turn it into a generic CRM before the WhatsApp automation workflow is solid.
+
+## Architecture Overview
+
+```text
+WhatsApp / Meta Cloud API
+        |
+        v
+lead-api
+  - verifies webhook signatures
+  - resolves tenant context
+  - persists/query tenant data
+  - publishes lead events to RabbitMQ
+        |
+        v
+RabbitMQ
+        |
+        v
+lead-worker
+  - consumes lead events
+  - enforces idempotency
+  - evaluates automation rules
+  - persists lead messages/status changes
+  - sends outbound WhatsApp messages
+```
+
+Supporting services:
+
+- Postgres stores tenants, admins, leads, messages, automation rules, and processed message IDs.
+- Redis backs tenant rate limiting in `lead-api`.
+- RabbitMQ decouples webhook ingestion from automation processing.
+- Flyway migrations are owned by `lead-api`.
+
 ## Project Shape
 
 - `lead-api`: REST API, auth, tenant isolation, rate limiting, webhook ingestion, Swagger/OpenAPI, and Flyway migrations.
@@ -18,6 +55,14 @@
 - `docker-compose.yml`: local development stack with API, worker, Postgres, RabbitMQ, and Redis.
 - `fly.api.toml`: Fly app config for the public API.
 - `fly.worker.toml`: Fly app config for the private background worker.
+
+## Module Responsibilities
+
+- Keep web controllers, authentication, tenant request context, rate limiting, webhook validation, OpenAPI configuration, and Flyway migrations in `lead-api`.
+- Keep queue listeners, retry/DLQ behavior, idempotency checks, automation execution, and outbound provider sending in `lead-worker`.
+- Keep JPA entities and Spring Data repositories in `lead-domain`.
+- Keep DTOs/enums shared between services in `lead-contracts`.
+- Add cross-module dependencies conservatively. `lead-api` and `lead-worker` may depend on shared modules, but shared modules should not depend on the apps.
 
 ## Common Commands
 
@@ -38,6 +83,8 @@ Validate Compose:
 docker compose --env-file .env.example config
 ```
 
+## How To Build
+
 Build Docker images:
 
 ```bash
@@ -45,12 +92,31 @@ docker build -f lead-api/Dockerfile -t leadz-api:local .
 docker build -f lead-worker/Dockerfile -t leadz-worker:local .
 ```
 
+Build with Maven through Docker when host Maven is unavailable:
+
+```bash
+docker run --rm \
+  -v "$PWD:/app" \
+  -w /app \
+  -v "$HOME/.m2:/root/.m2" \
+  maven:3.9.9-eclipse-temurin-21 \
+  mvn -B -ntp -f pom.xml -pl lead-api -am package
+```
+
+## How To Run Tests
+
 Tests are normally run through the Maven Docker image because local Maven may not be installed:
 
 ```bash
 make test
 make test-unit
 make test-integration
+```
+
+Target a single test class:
+
+```bash
+make test FILE=LeadServiceTest
 ```
 
 ## Docker And CI Notes
@@ -61,18 +127,101 @@ make test-integration
 - GitHub Actions CI lives in `.github/workflows/ci.yml` and should at least validate Compose and build both images.
 - Fly deployment lives in `.github/workflows/fly-deploy.yml` and is manual by default so it does not fail before Fly apps and secrets exist.
 
+## Important Business Rules
+
+- Every tenant-scoped operation must enforce tenant isolation.
+- `POST /tenants` is public for onboarding, but tenant reads/updates and lead/automation endpoints require tenant-scoped JWT context.
+- WhatsApp webhook POSTs must keep `X-Hub-Signature-256` validation using `WHATSAPP_APP_SECRET`.
+- Webhook ingestion should acknowledge valid payloads quickly and push processing to RabbitMQ.
+- Lead event processing must remain idempotent by message ID.
+- The API owns Flyway migrations; the worker must not mutate schema.
+- JPA schema mode should remain `validate` outside explicit migration work.
+- Automation behavior should remain explainable to tenants; avoid hidden or surprising rule execution.
+- For local Compose, app credentials must match infrastructure credentials:
+
+```text
+SPRING_RABBITMQ_USERNAME == RABBITMQ_DEFAULT_USER
+SPRING_RABBITMQ_PASSWORD == RABBITMQ_DEFAULT_PASS
+SPRING_DATASOURCE_USERNAME == POSTGRES_USER
+SPRING_DATASOURCE_PASSWORD == POSTGRES_PASSWORD
+```
+
+## Things Agents Should Never Change
+
+- Do not commit or print real secrets, tokens, passwords, phone IDs, or API keys.
+- Do not add real secret values to `.env.example`, Dockerfiles, Fly configs, GitHub workflows, docs, or tests.
+- Do not remove webhook signature validation, tenant isolation, idempotency checks, or rate limiting as a shortcut.
+- Do not make `lead-worker` own Flyway migrations or schema creation.
+- Do not change applied Flyway migrations in place unless the user explicitly confirms they have never been deployed.
+- Do not expose Postgres, Redis, or RabbitMQ publicly for production deployment.
+- Do not tightly couple PriceZ into core Leadz services before a structured handoff boundary exists.
+- Do not replace the Docker/Fly deployment model with an unrelated hosting pattern unless the user explicitly asks.
+- Do not run destructive local commands such as `make reset-db`, volume deletion, or broad Docker cleanup without explicit user approval.
+
 ## Fly.io Deployment
 
 The intended Fly deployment uses two apps:
 
-- `lead-api`: public HTTP API, Swagger, webhook ingestion, Flyway migrations.
-- `lead-worker`: private background worker that consumes RabbitMQ messages.
+- `leadz-v2`: public Fly app running `lead-api`, Swagger, webhook ingestion, and Flyway migrations.
+- `leadz-v2-worker`: private/background Fly app running `lead-worker` and consuming RabbitMQ messages.
+
+Live API:
+
+```text
+https://leadz-v2.fly.dev
+https://leadz-v2.fly.dev/swagger-ui/index.html
+```
+
+The worker app is not expected to serve public HTTP traffic.
 
 Runtime dependencies:
 
-- Postgres: Fly Postgres or another managed PostgreSQL provider.
-- Redis: Upstash Redis, a Fly-hosted Redis-compatible service, or another managed Redis provider.
-- RabbitMQ: CloudAMQP or a small private Fly app running RabbitMQ.
+- Postgres: Supabase Postgres or another managed PostgreSQL provider.
+- Redis: Upstash Redis via Redis protocol, not REST.
+- RabbitMQ: CloudAMQP or another managed RabbitMQ provider.
+
+For Supabase/Postgres, Spring expects a JDBC URL without embedded credentials:
+
+```text
+SPRING_DATASOURCE_URL=jdbc:postgresql://db.example.supabase.co:5432/postgres?sslmode=require
+SPRING_DATASOURCE_USERNAME=postgres
+SPRING_DATASOURCE_PASSWORD=actual-password
+```
+
+Do not use Supabase's URI form directly as `SPRING_DATASOURCE_URL`:
+
+```text
+postgresql://postgres:password@db.example.supabase.co:5432/postgres
+```
+
+For CloudAMQP, split the AMQP URL into Spring properties:
+
+```text
+SPRING_RABBITMQ_HOST=host-from-amqp-url
+SPRING_RABBITMQ_PORT=5671
+SPRING_RABBITMQ_USERNAME=cloudamqp-user
+SPRING_RABBITMQ_PASSWORD=cloudamqp-password
+SPRING_RABBITMQ_VIRTUAL_HOST=cloudamqp-vhost
+SPRING_RABBITMQ_SSL_ENABLED=true
+```
+
+Use port `5671` with `amqps://` and port `5672` with `amqp://`.
+
+For Upstash Redis, use the Redis endpoint, not the REST API values:
+
+```text
+SPRING_DATA_REDIS_HOST=host-from-upstash-redis-endpoint
+SPRING_DATA_REDIS_PORT=6379
+SPRING_DATA_REDIS_PASSWORD=upstash-redis-password
+SPRING_DATA_REDIS_SSL_ENABLED=true
+```
+
+Do not use these as Spring Redis host/password:
+
+```text
+UPSTASH_REDIS_REST_URL=https://...
+UPSTASH_REDIS_REST_TOKEN=...
+```
 
 GitHub repository variables:
 
@@ -90,21 +239,27 @@ FLY_API_TOKEN=your-fly-deploy-token
 The deploy workflow runs:
 
 ```bash
-flyctl deploy --remote-only --config fly.api.toml --app "$FLY_API_APP"
-flyctl deploy --remote-only --config fly.worker.toml --app "$FLY_WORKER_APP"
+flyctl deploy --remote-only --depot=false --wait-timeout=10m --config fly.api.toml --app "$FLY_API_APP"
+flyctl deploy --remote-only --depot=false --wait-timeout=10m --config fly.worker.toml --app "$FLY_WORKER_APP"
 ```
+
+Deployment runs through `.github/workflows/fly-deploy.yml` after CI succeeds on `main`. It also supports manual `workflow_dispatch`. Do not deploy directly on raw push without a successful CI gate.
 
 Set these secrets on the API Fly app:
 
 ```bash
 fly secrets set \
   SPRING_RABBITMQ_HOST="your-rabbitmq-host" \
-  SPRING_RABBITMQ_PORT="5672" \
+  SPRING_RABBITMQ_PORT="5671" \
   SPRING_RABBITMQ_USERNAME="your-rabbitmq-user" \
   SPRING_RABBITMQ_PASSWORD="your-rabbitmq-password" \
+  SPRING_RABBITMQ_VIRTUAL_HOST="your-rabbitmq-vhost" \
+  SPRING_RABBITMQ_SSL_ENABLED="true" \
   SPRING_DATA_REDIS_HOST="your-redis-host" \
   SPRING_DATA_REDIS_PORT="6379" \
-  SPRING_DATASOURCE_URL="jdbc:postgresql://your-postgres-host:5432/leadz" \
+  SPRING_DATA_REDIS_PASSWORD="your-redis-password-if-required" \
+  SPRING_DATA_REDIS_SSL_ENABLED="true" \
+  SPRING_DATASOURCE_URL="jdbc:postgresql://your-postgres-host:5432/postgres?sslmode=require" \
   SPRING_DATASOURCE_USERNAME="your-postgres-user" \
   SPRING_DATASOURCE_PASSWORD="your-postgres-password" \
   JWT_SECRET="replace-with-a-long-random-secret" \
@@ -118,10 +273,12 @@ Set these secrets on the worker Fly app:
 ```bash
 fly secrets set \
   SPRING_RABBITMQ_HOST="your-rabbitmq-host" \
-  SPRING_RABBITMQ_PORT="5672" \
+  SPRING_RABBITMQ_PORT="5671" \
   SPRING_RABBITMQ_USERNAME="your-rabbitmq-user" \
   SPRING_RABBITMQ_PASSWORD="your-rabbitmq-password" \
-  SPRING_DATASOURCE_URL="jdbc:postgresql://your-postgres-host:5432/leadz" \
+  SPRING_RABBITMQ_VIRTUAL_HOST="your-rabbitmq-vhost" \
+  SPRING_RABBITMQ_SSL_ENABLED="true" \
+  SPRING_DATASOURCE_URL="jdbc:postgresql://your-postgres-host:5432/postgres?sslmode=require" \
   SPRING_DATASOURCE_USERNAME="your-postgres-user" \
   SPRING_DATASOURCE_PASSWORD="your-postgres-password" \
   WHATSAPP_TOKEN="replace-with-your-meta-graph-token" \
@@ -141,8 +298,8 @@ fly apps create "$FLY_WORKER_APP"
 Deploy manually:
 
 ```bash
-fly deploy --remote-only --config fly.api.toml --app "$FLY_API_APP"
-fly deploy --remote-only --config fly.worker.toml --app "$FLY_WORKER_APP"
+fly deploy --remote-only --depot=false --wait-timeout=10m --config fly.api.toml --app "$FLY_API_APP"
+fly deploy --remote-only --depot=false --wait-timeout=10m --config fly.worker.toml --app "$FLY_WORKER_APP"
 ```
 
 Check status and logs:
@@ -152,6 +309,13 @@ fly status --app "$FLY_API_APP"
 fly logs --app "$FLY_API_APP"
 fly status --app "$FLY_WORKER_APP"
 fly logs --app "$FLY_WORKER_APP"
+```
+
+Smoke test the live API:
+
+```bash
+BASE_URL="https://leadz-v2.fly.dev"
+curl -i "$BASE_URL/actuator/health"
 ```
 
 ## Current Product State

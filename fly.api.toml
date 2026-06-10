@@ -10,6 +10,8 @@ kill_timeout = "30s"
 
 [env]
   JWT_EXPIRATION_SECONDS = "3600"
+  SERVER_ADDRESS = "0.0.0.0"
+  SERVER_PORT = "8080"
   SPRING_JPA_HIBERNATE_DDL_AUTO = "validate"
 
 [http_service]

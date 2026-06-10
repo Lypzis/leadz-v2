@@ -261,14 +261,66 @@ docker run --rm -v "$PWD:/app" -w /app -v "$HOME/.m2:/root/.m2" maven:3.9.9-ecli
 
 ## 🚢 Deployment
 
+Live API:
+
+- `https://leadz-v2.fly.dev`
+- Swagger UI: `https://leadz-v2.fly.dev/swagger-ui/index.html`
+
+The worker app runs privately on Fly as `leadz-v2-worker`. It is not expected to serve public HTTP traffic.
+
 This repo includes Fly.io configs and GitHub Actions workflows:
 
 - `fly.api.toml`: public API app
 - `fly.worker.toml`: private background worker app
 - `.github/workflows/ci.yml`: Compose validation and Docker image builds
-- `.github/workflows/fly-deploy.yml`: deploy API and worker to Fly
+- `.github/workflows/fly-deploy.yml`: manual deploy of API and worker to Fly
 
-See `AGENTS.md` for the required Fly apps, GitHub variables, runtime secrets, and Codex-facing project notes.
+Current workflow behavior:
+
+- CI runs on pull requests, pushes to `main`, and manual dispatch.
+- Fly deploy runs after CI succeeds on `main`, and can also be started manually.
+- The deploy sequence is API first, then worker.
+
+Production-style portfolio dependencies currently use:
+
+- Supabase Postgres via JDBC URL without embedded credentials.
+- CloudAMQP RabbitMQ via split host, port, username, password, virtual host, and SSL settings.
+- Upstash Redis via Redis protocol host, password, and TLS, not Upstash REST URL/token.
+
+Smoke test:
+
+```bash
+BASE_URL="https://leadz-v2.fly.dev"
+
+curl -i "$BASE_URL/actuator/health"
+
+EMAIL="demo-admin-$(date +%s)@example.com"
+PHONE_ID="demo-phone-$(date +%s)"
+PASSWORD="StrongPass123!"
+
+curl -s -X POST "$BASE_URL/tenants" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"name\": \"Portfolio Demo\",
+    \"plan\": \"PRO\",
+    \"requestsPerMinute\": 120,
+    \"whatsappPhoneNumberId\": \"$PHONE_ID\",
+    \"adminEmail\": \"$EMAIL\",
+    \"adminPassword\": \"$PASSWORD\"
+  }"
+
+TOKEN=$(curl -s -X POST "$BASE_URL/auth/login" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"email\": \"$EMAIL\",
+    \"password\": \"$PASSWORD\"
+  }" | jq -r '.accessToken')
+
+curl -i "$BASE_URL/tenants" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+See `AGENTS.md` for the full Fly secret list, deployment gotchas, and Codex-facing project notes.
 
 ## 🧯 Troubleshooting
 
