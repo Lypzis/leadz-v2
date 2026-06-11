@@ -25,7 +25,7 @@ public class LeadPublisherService {
         }
 
         if (!rateLimiter.allow(tenant.getApiKey(), tenant.getRequestsPerMinute())) {
-            log.warn("Rate limit exceeded for tenantId={} apiKey={}", tenant.getId(), tenant.getApiKey());
+            log.warn("Rate limit exceeded for tenantId={}", tenant.getId());
             throw new RateLimitExceededException("Rate limit exceeded");
         }
 
