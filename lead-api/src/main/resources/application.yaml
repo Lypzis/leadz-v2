@@ -15,3 +15,13 @@ spring:
 whatsapp:
   verify-token: ${WHATSAPP_VERIFY_TOKEN}
   app-secret: ${WHATSAPP_APP_SECRET}
+
+app:
+  rate-limit:
+    http:
+      enabled: ${APP_RATE_LIMIT_HTTP_ENABLED:true}
+      default-limit-per-minute: ${APP_RATE_LIMIT_HTTP_DEFAULT_LIMIT_PER_MINUTE:300}
+      auth-login-limit-per-minute: ${APP_RATE_LIMIT_HTTP_AUTH_LOGIN_LIMIT_PER_MINUTE:10}
+      tenant-create-limit-per-minute: ${APP_RATE_LIMIT_HTTP_TENANT_CREATE_LIMIT_PER_MINUTE:5}
+      webhook-post-limit-per-minute: ${APP_RATE_LIMIT_HTTP_WEBHOOK_POST_LIMIT_PER_MINUTE:120}
+      webhook-verify-limit-per-minute: ${APP_RATE_LIMIT_HTTP_WEBHOOK_VERIFY_LIMIT_PER_MINUTE:30}
